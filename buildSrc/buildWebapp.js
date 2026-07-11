@@ -229,7 +229,7 @@ function analyzer(projectDir, buildDir) {
 /**
  * writes platform specific worker-bootstrap and index files
  */
-export async function createEnvAndBootstrap(staticUrl, mode, networkDebugging, app = "mail") {
+export async function createEnvAndBootstrap(staticUrl, mode, networkDebugging, app = "mail", stockAppVariant) {
 	const version = await getTutanotaAppVersion()
 	const buildDir = buildDirForApp(app)
 	const env = createEnv({
@@ -239,6 +239,8 @@ export async function createEnvAndBootstrap(staticUrl, mode, networkDebugging, a
 		dist: true,
 		domainConfigs,
 		networkDebugging,
+		stockAppId: app === "calendar" ? "calendar" : "mail",
+		stockAppVariant,
 	})
 
 	await fs.promises.writeFile(

@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url"
 import { Argument, Option, program } from "commander"
 import { BlockList } from "node:net"
 import { runPreflightCheck } from "./runPreflightCheck.js"
+import { getStockAppVariantFromStage } from "../src/applications/common/misc/AppBranding.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const projectRoot = join(__dirname, "..")
@@ -16,23 +17,20 @@ const tutaTestUrl = new URL("https://app.test.tuta.com")
 const tutaAppUrl = new URL("https://app.tuta.com")
 
 await program
-	.usage('[options] [test|prod|local|host <url>], "release" is default')
+	.usage('[options] [test|prod|local|release|host <url>], "release" is default')
 	.description("Main build tool for distributable tuta desktop artifacts.")
-	.addArgument(new Argument("stage").choices(["test", "prod", "local", "host"]))
+	.addArgument(new Argument("stage").choices(["test", "prod", "local", "host", "release"]).default("release").argOptional())
 	.addArgument(new Argument("host").argOptional())
+	.addOption(new Option("-A, --app <type>", "app to build").choices(["mail", "calendar"]).default("mail"))
 	.option("-e, --existing", "Use existing prebuilt Webapp files in /build/")
 	.option("-p, --platform <platform>", "For which platform to build: linux|win|mac", process.platform)
 	.option("-a, --architecture <architecture>", "For which CPU architecture to build: x64|arm_64|universal", process.arch)
 	// provide both options so that we can be explicit and default to signed
 	.option("--signed", "Whether desktop client checks the signature on update", true)
 	.option("--no-signed", "DO NOT check desktop client signature. Dangerous!")
-	.addOption(
-		new Option(
-			"-c,--custom-desktop-release",
-			"use if manually building desktop client from source. doesn't install auto updates, but may still notify about new releases.",
-		)
-			.makeOptionMandatory(false)
-			.choices(["", "localhost"]),
+	.option(
+		"-c,--custom-desktop-release",
+		"use if manually building desktop client from source. doesn't install auto updates, but may still notify about new releases.",
 	)
 	.option("-d,--disable-minify", "disable minification", false)
 	.option("-u,--unpacked", "don't pack the app into an installer", false)
@@ -81,6 +79,7 @@ await program
  * @property [host] {string}
  * @property platform {import("./buildUtils.js").CanonicalPlatformName}
  * @property architecture {ArchParam}
+ * @property app {StockAppId}
  * @property unpacked {boolean}
  * @property signed {boolean}
  * @property [existing] {boolean}
@@ -92,7 +91,7 @@ await program
 /** @param opts {Opts} */
 async function doBuild(opts) {
 	try {
-		const { buildWebapp, createEnvAndBootstrap, getRestUrl } = await import("./buildWebapp.js")
+		const { buildWebapp } = await import("./buildWebapp.js")
 		measure()
 		const version = await getTutanotaAppVersion()
 
@@ -107,12 +106,9 @@ async function doBuild(opts) {
 				measure,
 				minify: !opts.disableMinify,
 				projectDir: projectRoot,
-				app: "mail",
+				app: opts.app,
 			})
 		}
-
-		const { restUrl, networkDebugging } = getRestUrl(opts.stage === "release" ? "prod" : opts.stage, opts.host)
-		await createEnvAndBootstrap(restUrl, opts.platform, networkDebugging, "mail")
 
 		await buildDesktopClient(version, opts)
 
@@ -129,10 +125,11 @@ async function doBuild(opts) {
  * @param version {string}
  * @param opts {Opts}
  */
-async function buildDesktopClient(version, { stage, host, platform, architecture, customDesktopRelease, unpacked, outDir, disableMinify, signed }) {
+async function buildDesktopClient(version, { stage, host, platform, architecture, app, customDesktopRelease, unpacked, outDir, disableMinify, signed }) {
 	const { buildDesktop } = await import("./DesktopBuilder.js")
-	const updateUrlObject = new URL(tutaAppUrl)
-	updateUrlObject.pathname = "desktop"
+	const { createEnvAndBootstrap } = await import("./buildWebapp.js")
+	const productionUpdates = new URL("/desktop", tutaAppUrl).toString()
+	const testUpdates = new URL("/desktop", tutaTestUrl).toString()
 
 	/** @type {import("./DesktopBuilder.js").BuildDesktopParam} */
 	const desktopBaseOpts = {
@@ -140,50 +137,43 @@ async function buildDesktopClient(version, { stage, host, platform, architecture
 		version,
 		platform,
 		architecture,
+		app,
+		updateUrl: customDesktopRelease ? "" : productionUpdates,
 		nameSuffix: "",
-		outDir: outDir,
-		unpacked: unpacked,
+		notarize: false,
+		outDir,
+		unpacked,
 		disableMinify,
 		networkDebugging: false,
-		signed: signed,
+		signed,
 	}
-	if (customDesktopRelease == null) {
-		desktopBaseOpts.notarize = stage === "prod" || stage === "test"
-		desktopBaseOpts.networkDebugging = stage !== "prod" && stage !== "test"
+	const stockAppVariant = getStockAppVariantFromStage(stage)
 
-		if (stage === "prod") {
-			const updateUrl = new URL(tutaAppUrl)
-			updateUrl.pathname = "desktop"
-			desktopBaseOpts.updateUrl = updateUrl
-		} else if (stage === "test") {
-			const updateUrl = new URL(tutaTestUrl)
-			updateUrl.pathname = "desktop"
-			desktopBaseOpts.updateUrl = updateUrl
-			desktopBaseOpts.nameSuffix = "-test"
-		} else if (stage === "local") {
-			// this is the only way to contact the local server from localhost, a VM and
-			// from other machines in the LAN with the same url.
-			const networkInterfaces = Object.values(os.networkInterfaces())
-			const addr = privateIpv4Address() ?? networkInterfaces[0]?.[0].address
+	if (stage === "release") {
+		await createEnvAndBootstrap(tutaAppUrl.origin, platform, false, app, stockAppVariant)
+		await buildDesktop({ ...desktopBaseOpts, notarize: !customDesktopRelease })
+		if (!customDesktopRelease) {
+			await createEnvAndBootstrap(tutaTestUrl.origin, platform, false, app, "test")
+			await buildDesktop({ ...desktopBaseOpts, nameSuffix: "-test", updateUrl: testUpdates })
+		}
+	} else if (stage === "prod") {
+		await createEnvAndBootstrap(tutaAppUrl.origin, platform, false, app, stockAppVariant)
+		await buildDesktop({ ...desktopBaseOpts, updateUrl: "http://localhost:9000/desktop" })
+	} else if (stage === "test") {
+		await createEnvAndBootstrap(tutaTestUrl.origin, platform, true, app, stockAppVariant)
+		await buildDesktop({ ...desktopBaseOpts, nameSuffix: "-test", updateUrl: testUpdates, networkDebugging: true })
+	} else {
+		if (stage === "local") {
+			// The same address must work on the host, VMs, and other machines on the LAN.
+			const addr = privateIpv4Address() ?? Object.values(os.networkInterfaces())[0]?.[0].address
 			if (addr == null) {
 				throw new Error("Unable to pick auto-update address, please specify manually with 'host'")
 			}
-			desktopBaseOpts.updateUrl = `http://${addr}:9000/desktop/desktop-snapshot`
-			desktopBaseOpts.nameSuffix = "-snapshot"
-		} else if (stage === "host") {
-			desktopBaseOpts.updateUrl = `${host}/desktop/desktop-snapshot`
-			desktopBaseOpts.nameSuffix = "-snapshot"
+			host = `http://${addr}:9000`
 		}
-	} else if (customDesktopRelease === "localhost") {
-		desktopBaseOpts.updateUrl = "http://localhost:9000/desktop"
-		desktopBaseOpts.notarize = false
-		desktopBaseOpts.networkDebugging = true
-	} else {
-		desktopBaseOpts.updateUrl = customDesktopRelease
-		desktopBaseOpts.notarize = false
+		await createEnvAndBootstrap(host, platform, true, app, stockAppVariant)
+		await buildDesktop({ ...desktopBaseOpts, nameSuffix: "-snapshot", updateUrl: `${host}/desktop/desktop-snapshot`, networkDebugging: true })
 	}
-
-	await buildDesktop(desktopBaseOpts)
 }
 
 /**

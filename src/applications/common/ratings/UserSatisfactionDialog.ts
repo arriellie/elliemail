@@ -172,7 +172,7 @@ export async function showUserSatisfactionDialog(
 }
 
 /**
- * If the client is on any app (Tuta Mail or Tuta Calendar), we save the current date as an event to determine if we want to trigger a "rate Tuta" dialog.
+ * If the client is on any app (Ellie Mail or Ellie Calendar), we save the current date as an event to determine if we want to trigger a "rate Tuta" dialog.
  */
 export async function handleRatingByEvent(triggerType: TriggerType) {
 	createEvent(deviceConfig)
@@ -189,7 +189,7 @@ function onSupportRequestSend(dialog: Dialog) {
 		message: "ratingSupportContactedSnackbar_msg",
 		button: ClientDetectorSingleton.clientDetector.isCalendarApp()
 			? {
-					label: lang.makeTranslation("", "Get Tuta Mail"),
+					label: "getTutaMail_action",
 					click: () =>
 						WindowFacadeSingleton.windowFacade.openLink(
 							EnvProviderSingleton.envProvider.isIOSApp()
