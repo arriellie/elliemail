@@ -33,6 +33,7 @@ await program
 		"use if manually building desktop client from source. doesn't install auto updates, but may still notify about new releases.",
 	)
 	.option("-d,--disable-minify", "disable minification", false)
+	.option("--production-apis", "for test/snapshot builds, use the production API host while keeping the test app identity", false)
 	.option("-u,--unpacked", "don't pack the app into an installer", false)
 	.option("-o,--out-dir <outDir>", "where to copy the client")
 	.action(async (stage, host, opts) => {
@@ -85,6 +86,7 @@ await program
  * @property [existing] {boolean}
  * @property [customDesktopRelease] {boolean}
  * @property [disableMinify] {boolean}
+ * @property [productionApis] {boolean}
  * @property [outDir] {string}
  */
 
@@ -125,7 +127,10 @@ async function doBuild(opts) {
  * @param version {string}
  * @param opts {Opts}
  */
-async function buildDesktopClient(version, { stage, host, platform, architecture, app, customDesktopRelease, unpacked, outDir, disableMinify, signed }) {
+async function buildDesktopClient(
+	version,
+	{ stage, host, platform, architecture, app, customDesktopRelease, unpacked, outDir, disableMinify, productionApis, signed },
+) {
 	const { buildDesktop } = await import("./DesktopBuilder.js")
 	const { createEnvAndBootstrap } = await import("./buildWebapp.js")
 	const productionUpdates = new URL("/desktop", tutaAppUrl).toString()
@@ -160,8 +165,8 @@ async function buildDesktopClient(version, { stage, host, platform, architecture
 		await createEnvAndBootstrap(tutaAppUrl.origin, platform, false, app, stockAppVariant)
 		await buildDesktop({ ...desktopBaseOpts, updateUrl: "http://localhost:9000/desktop" })
 	} else if (stage === "test") {
-		await createEnvAndBootstrap(tutaTestUrl.origin, platform, true, app, stockAppVariant)
-		await buildDesktop({ ...desktopBaseOpts, nameSuffix: "-test", updateUrl: testUpdates, networkDebugging: true })
+		await createEnvAndBootstrap(productionApis ? tutaAppUrl.origin : tutaTestUrl.origin, platform, true, app, stockAppVariant)
+		await buildDesktop({ ...desktopBaseOpts, nameSuffix: "-test", updateUrl: productionApis ? "" : testUpdates, networkDebugging: true })
 	} else {
 		if (stage === "local") {
 			// The same address must work on the host, VMs, and other machines on the LAN.
