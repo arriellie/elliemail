@@ -17,6 +17,7 @@ import { nodeGypPlugin } from "./nodeGypPlugin.js"
 import { napiPlugin } from "./napiPlugin.js"
 import replace from "@rollup/plugin-replace"
 import typescript from "@rollup/plugin-typescript"
+import { buildDirForApp } from "./DevBuild.js"
 
 const exec = util.promisify(cp.exec)
 const buildSrc = dirname(fileURLToPath(import.meta.url))
@@ -28,6 +29,7 @@ const projectRoot = path.resolve(path.join(buildSrc, ".."))
  * @type {object}
  * @property projectRoot {string} directory this was called from
  * @property version {string} application version that gets built
+ * @property app {StockAppId} application identity and branding
  * @property platform {"Windows"|"Linux"|"Darwin"} - Canonical platform name of the desktop target to be built
  * @property architecture {ArchParam} the instruction set used in the built desktop binary
  * @property updateUrl {string | undefined} where the client should pull its updates from, if any
@@ -44,6 +46,7 @@ const projectRoot = path.resolve(path.join(buildSrc, ".."))
 export async function buildDesktop({
 	projectRoot,
 	version,
+	app,
 	platform,
 	architecture,
 	updateUrl,
@@ -65,7 +68,7 @@ export async function buildDesktop({
 	console.log(`Building ${architecture} ${platform} desktop client for v${version}`)
 	updateUrl = updateUrl?.toString()
 	const updateSubDir = `desktop${nameSuffix}`
-	const distDir = path.join(projectRoot, "build")
+	const distDir = path.join(projectRoot, buildDirForApp(app))
 
 	// this prevents us from outputting artifacts into the "desktop" build folder that contains the desktop clients js files that get bundled
 	outDir = path.join(outDir ?? distDir, "..", "artifacts", updateSubDir)
@@ -77,6 +80,7 @@ export async function buildDesktop({
 	// Currently we have sqlite which avoids building itself if possible and only build
 	console.log("Updating electron-builder config...")
 	const content = await generatePackageJson({
+		app,
 		nameSuffix,
 		version,
 		updateUrl,
@@ -87,7 +91,7 @@ export async function buildDesktop({
 		architecture,
 	})
 	console.log("updateUrl is", updateUrl)
-	await fs.promises.writeFile("./build/package.json", JSON.stringify(content), "utf-8")
+	await fs.promises.writeFile(path.join(distDir, "package.json"), JSON.stringify(content), "utf-8")
 	if (platform === "Win32") await getMapirs(distDir)
 
 	// prepare files
