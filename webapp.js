@@ -15,8 +15,7 @@ import fs from "fs-extra"
 import path, { dirname } from "node:path"
 import { getTutanotaAppVersion, measure } from "./buildSrc/buildUtils.js"
 import { fileURLToPath } from "node:url"
-// dynamic import so it's executed after ts6-preload
-const { buildWebapp, createEnvAndBootstrap, getRestUrl } = await import("./buildSrc/buildWebapp.js")
+import { runPreflightCheck } from "./buildSrc/runPreflightCheck.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -46,6 +45,8 @@ await program
 		const minify = options.disableMinify !== true
 
 		try {
+			runPreflightCheck()
+			const { buildWebapp, createEnvAndBootstrap, getRestUrl } = await import("./buildSrc/buildWebapp.js")
 			measure()
 			const version = await getTutanotaAppVersion()
 
