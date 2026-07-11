@@ -1,8 +1,10 @@
 import { Argument, Option, program } from "commander"
-import { runDevBuild } from "./buildSrc/DevBuild.js"
 import { spawn } from "node:child_process"
+import fs from "node:fs/promises"
+import path from "node:path"
 import { chalk } from "zx"
 import { getCanonicalPlatformName } from "./buildSrc/buildUtils.js"
+import { runEngineCheck } from "./buildSrc/runPreflightCheck.js"
 
 const { passThroughArgs, buildArgs } = splitPassthroughAndBuildArgs()
 
@@ -40,6 +42,8 @@ await program
 		}
 
 		try {
+			runEngineCheck()
+			const { runDevBuild } = await import("./buildSrc/DevBuild.js")
 			await runDevBuild({
 				stage,
 				host,
@@ -100,7 +104,7 @@ async function removeDistDirs(dir, depth = 0) {
 function splitPassthroughAndBuildArgs() {
 	const passThroughArgSeparator = process.argv.indexOf("--")
 	if (passThroughArgSeparator === -1) {
-		return { buildArgs: process.args, passThroughArgs: [] }
+		return { buildArgs: process.argv, passThroughArgs: [] }
 	} else {
 		return { buildArgs: process.argv.slice(0, passThroughArgSeparator), passThroughArgs: process.argv.slice(passThroughArgSeparator + 1) }
 	}

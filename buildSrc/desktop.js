@@ -4,16 +4,14 @@
 import "./ts6-preload.js"
 import os from "node:os"
 import { checkArchitectureIsSupported, getCanonicalPlatformName, getTutanotaAppVersion, measure } from "./buildUtils.js"
-import { dirname } from "node:path"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Argument, Option, program } from "commander"
 import { BlockList } from "node:net"
-
-// dynamic import so it's executed after ts6-preload
-const { buildWebapp, createEnvAndBootstrap, getRestUrl } = await import("./buildWebapp.js")
+import { runPreflightCheck } from "./runPreflightCheck.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const projectRoot = path.join(__dirname, "..")
+const projectRoot = join(__dirname, "..")
 const tutaTestUrl = new URL("https://app.test.tuta.com")
 const tutaAppUrl = new URL("https://app.tuta.com")
 
@@ -45,8 +43,11 @@ await program
 			process.exit(1)
 		}
 
-		opts.stage = stage
+		opts.stage = stage ?? "release"
 		opts.host = host
+
+		runPreflightCheck()
+
 		if (opts.customDesktopRelease != null) {
 			// if --signed wasn't explicitly passed, turn off singing for custom builds
 			if (program.getOptionValueSource("signed") === "default") {
@@ -54,6 +55,7 @@ await program
 			}
 			const updateDescription = opts.customDesktopRelease === "localhost" ? "updates from localhost" : "no updates"
 			console.log(`Custom desktop release (${updateDescription}, signed ${opts.signed})`)
+			opts.platform = process.platform
 		}
 
 		opts.platform = getCanonicalPlatformName(opts.platform)
@@ -95,6 +97,7 @@ await program
 /** @param opts {Opts} */
 async function doBuild(opts) {
 	try {
+		const { buildWebapp, createEnvAndBootstrap, getRestUrl } = await import("./buildWebapp.js")
 		measure()
 		const version = await getTutanotaAppVersion()
 
@@ -113,7 +116,7 @@ async function doBuild(opts) {
 			})
 		}
 
-		const { restUrl, networkDebugging } = getRestUrl(opts.stage, opts.host)
+		const { restUrl, networkDebugging } = getRestUrl(opts.stage === "release" ? "prod" : opts.stage, opts.host)
 		await createEnvAndBootstrap(restUrl, opts.platform, networkDebugging, "mail")
 
 		await buildDesktopClient(version, opts)

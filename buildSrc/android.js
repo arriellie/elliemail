@@ -17,6 +17,7 @@ import path from "node:path"
 import { $ } from "zx"
 import fs from "node:fs/promises"
 import { buildWebapp, createEnvAndBootstrap, getRestUrl } from "./buildWebapp.js"
+import { runPreflightCheck } from "./runPreflightCheck.js"
 
 // chalk is in scope because of zx
 const log = (...messages) => console.log(chalk.green("\nBUILD:"), ...messages, "\n")
@@ -56,6 +57,8 @@ await program
 			program.outputHelp()
 			process.exit(1)
 		}
+
+		runPreflightCheck("android")
 
 		const apk = await buildAndroid({
 			stage: stage ?? "prod",
