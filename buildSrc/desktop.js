@@ -144,6 +144,7 @@ async function buildDesktopClient(
 		architecture,
 		app,
 		updateUrl: customDesktopRelease ? "" : productionUpdates,
+		enableUpstreamDesktopReleaseTracking: Boolean(customDesktopRelease),
 		nameSuffix: "",
 		notarize: false,
 		outDir,

@@ -27,9 +27,10 @@ const projectRoot = path.resolve(path.join(buildSrc, ".."))
  * @property projectRoot {string} directory this was called from
  * @property version {string} application version that gets built
  * @property app {StockAppId} application identity and branding
- * @property platform {"Windows"|"Linux"|"Darwin"} - Canonical platform name of the desktop target to be built
+ * @property platform {import("./buildUtils.js").CanonicalPlatformName} Canonical platform name of the desktop target to be built
  * @property architecture {ArchParam} the instruction set used in the built desktop binary
  * @property updateUrl {string | undefined} where the client should pull its updates from, if any
+ * @property enableUpstreamDesktopReleaseTracking {boolean}
  * @property nameSuffix {string} suffix used to distinguish test-, prod- or snapshot builds on the same machine
  * @property notarize {boolean} for the macOS notarization feature
  * @property [outDir] {string} where copy the finished artifacts
@@ -47,6 +48,7 @@ export async function buildDesktop({
 	platform,
 	architecture,
 	updateUrl,
+	enableUpstreamDesktopReleaseTracking,
 	nameSuffix,
 	notarize,
 	outDir,
@@ -81,6 +83,7 @@ export async function buildDesktop({
 		nameSuffix,
 		version,
 		updateUrl,
+		enableUpstreamDesktopReleaseTracking,
 		iconPath: path.join(projectRoot, "/resources/desktop-icons/logo-solo-red.png" + (platform === "Win32" ? ".ico" : "")),
 		notarize,
 		unpacked,
@@ -139,8 +142,7 @@ export async function buildDesktop({
 		fs
 			.readdirSync(installersDir)
 			.filter((file) => {
-				const matches =
-					file.startsWith(content.name) || file.endsWith(".yml") || file.endsWith("-unpacked") || (unpacked && file.startsWith("mac-"))
+				const matches = file.startsWith(content.name) || file.endsWith(".yml") || file.endsWith("-unpacked") || (unpacked && file.startsWith("mac-"))
 				if (!matches) {
 					console.log("\tSkipping", file)
 				}
