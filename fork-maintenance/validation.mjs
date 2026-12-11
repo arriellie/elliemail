@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto"
+import assert from "node:assert/strict"
 import {
 	closeSync,
 	existsSync,
@@ -111,6 +112,38 @@ export function artifact(root) {
 	throw new Error(`Unsupported platform: ${process.platform}`)
 }
 
+// With deep codesign verification, the signature's resource manifest and signed
+// executable identify the bundle, including its packaged application code.
+export function appSeal(path) {
+	return createHash("sha256")
+		.update(readFileSync(join(path, "Contents/_CodeSignature/CodeResources")))
+		.update(readFileSync(join(path, "Contents/MacOS/Ellie Mail")))
+		.digest("hex")
+}
+
+export async function verifyPackagedBootstraps(archive, mode, version) {
+	// Keep this dependency lazy so release retries can verify signed cached apps
+	// without needing to reinstall npm dependencies.
+	const { extractFile, statFile } = await import("@electron/asar")
+	const entries = [
+		["index-desktop.js", "app.js"],
+		[`worker-bootstrap-${mode}.js`, "worker.js"],
+	]
+	for (const [bootstrap, entry] of entries) {
+		const source = extractFile(archive, bootstrap).toString("utf8")
+		const match = source.match(/^globalThis\.env = (\{(?:[^\n]*\}|\n[\s\S]*?^\}))$/m)
+		assert.ok(match, `${bootstrap} is missing the embedded environment`)
+		const env = JSON.parse(match[1])
+		assert.equal(env.staticUrl, "https://app.tuta.com", `${bootstrap} must target the production API`)
+		assert.equal(env.mode, mode, `${bootstrap} must target ${mode}`)
+		assert.equal(env.versionNumber, version, `${bootstrap} must match the release version`)
+		assert.equal(env.stockAppId, "mail", `${bootstrap} must be for Ellie Mail`)
+		assert.equal(env.stockAppVariant, "prod", `${bootstrap} must use the production variant`)
+		assert.ok(source.includes(`import("./${entry}")`), `${bootstrap} is missing its ${entry} import`)
+		assert.ok(statFile(archive, entry).size > 0, `${entry} is empty`)
+	}
+}
+
 async function runStage(root, directory, name, executable, args) {
 	const log = join(directory, `${name}.log`)
 	const fd = openSync(log, "w")
@@ -203,9 +236,11 @@ async function main() {
 		// Never cache environment or signature checks, including on publication resume.
 		await runStage(root, directory, "environment", process.execPath, ["fork-maintenance/check-environment.mjs"])
 		await runStage(root, directory, "preflight", "npm", ["run", "check:preflight"])
+		let app
+		let artifactSeal
 		for (const [name, executable, stageArgs] of stages) {
-			if (completed.includes(name))
-				console.log(`Reusing ${name} (unchanged source, environment and generated files)`)
+			const reused = completed.includes(name)
+			if (reused) console.log(`Reusing ${name} (unchanged source, environment and generated files)`)
 			else {
 				await runStage(root, directory, name, executable, stageArgs)
 				if (
@@ -213,28 +248,42 @@ async function main() {
 					command("git", ["rev-parse", "HEAD"], root) !== identity[0]
 				)
 					throw new Error(`${name} changed source or HEAD; inspect before continuing`)
-				completed.push(name)
-				writeFileSync(
-					`${receipt}.tmp`,
-					JSON.stringify(
-						{ head: identity[0], completed, fingerprint: fingerprint(root, identity) },
-						null,
-						2,
-					) + "\n",
-				)
-				renameSync(`${receipt}.tmp`, receipt)
 			}
 			if (name === "desktop-build") {
-				const path = artifact(root)
-				if (process.platform === "darwin")
+				app = artifact(root)
+				const isMac = process.platform === "darwin"
+				if (isMac) {
+					artifactSeal = appSeal(app)
+					if (reused && artifactSeal !== state.artifactSeal)
+						throw new Error("Cached desktop build does not match its validation seal; rerun with --fresh")
 					await runStage(root, directory, "signatures", "codesign", [
 						"--verify",
 						"--deep",
 						"--strict",
 						"--verbose=2",
-						path,
+						app,
 					])
-				console.log(`Verified desktop artifact: ${path}`)
+				}
+				const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version
+				const archive = isMac
+					? join(app, "Contents/Resources/app.asar")
+					: join(dirname(app), "resources/app.asar")
+				await verifyPackagedBootstraps(archive, isMac ? "Darwin" : "Linux", version)
+				console.log(`Verified production bootstraps in ${app}`)
+			}
+			if (name === "tests" && artifactSeal && appSeal(app) !== artifactSeal)
+				throw new Error("Desktop artifact changed during validation; rerun with --fresh")
+			if (!reused) {
+				completed.push(name)
+				writeFileSync(
+					`${receipt}.tmp`,
+					JSON.stringify(
+						{ head: identity[0], completed, fingerprint: fingerprint(root, identity), artifactSeal },
+						null,
+						2,
+					) + "\n",
+				)
+				renameSync(`${receipt}.tmp`, receipt)
 			}
 		}
 		console.log(`Automated validation passed at ${identity[0]}. Receipt: ${receipt}`)

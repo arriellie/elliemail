@@ -3,7 +3,8 @@ import assert from "node:assert/strict"
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { environmentIdentity, fingerprint, reusableStages } from "./validation.mjs"
+import { createPackage } from "@electron/asar"
+import { environmentIdentity, fingerprint, reusableStages, verifyPackagedBootstraps } from "./validation.mjs"
 
 test("resume invalidates checks when source, dependencies, artifacts or environment change", () => {
 	const root = mkdtempSync(join(tmpdir(), "ellie-validation-"))
@@ -60,4 +61,43 @@ test("resume ignores agent invocation metadata but retains build environment cha
 		environmentIdentity(first),
 		environmentIdentity({ ...second, NODE_OPTIONS: "--max-old-space-size=8192" }),
 	)
+})
+
+test("checks both release environments and entry points in the packaged app", async () => {
+	const root = mkdtempSync(join(tmpdir(), "ellie-bootstrap-"))
+	try {
+		const input = join(root, "app")
+		mkdirSync(input)
+		const version = "1.2.3"
+		const mode = "Darwin"
+		const env = {
+			staticUrl: "https://app.tuta.com",
+			versionNumber: version,
+			mode,
+			stockAppId: "mail",
+			stockAppVariant: "prod",
+		}
+		const index = join(input, "index-desktop.js")
+		const worker = join(input, `worker-bootstrap-${mode}.js`)
+		writeFileSync(index, `globalThis.env = ${JSON.stringify(env, null, 2)}\nimport("./app.js")\n`)
+		writeFileSync(worker, `globalThis.env = ${JSON.stringify(env)}\nawait import("./worker.js")\n`)
+		writeFileSync(join(input, "app.js"), "export {}")
+		writeFileSync(join(input, "worker.js"), "export {}")
+		const check = async (name) => {
+			const archive = join(root, `${name}.asar`)
+			await createPackage(input, archive)
+			await verifyPackagedBootstraps(archive, mode, version)
+		}
+		await check("production")
+		writeFileSync(
+			worker,
+			`globalThis.env = ${JSON.stringify({ ...env, staticUrl: "https://app.test.tuta.com" })}\nawait import("./worker.js")\n`,
+		)
+		await assert.rejects(check("test-backend"), /worker-bootstrap-Darwin\.js must target the production API/)
+		writeFileSync(worker, `globalThis.env = ${JSON.stringify(env)}\nawait import("./worker.js")\n`)
+		writeFileSync(index, `globalThis.env = ${JSON.stringify(env, null, 2)}\nimport("./__APP_ENTRY__")\n`)
+		await assert.rejects(check("unresolved-entry"), /index-desktop\.js is missing its app\.js import/)
+	} finally {
+		rmSync(root, { recursive: true, force: true })
+	}
 })

@@ -4,8 +4,7 @@ import { accessSync, constants, existsSync, readFileSync, renameSync, rmSync, wr
 import { join, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
-import { createHash } from "node:crypto"
-import { artifact } from "./validation.mjs"
+import { appSeal, artifact } from "./validation.mjs"
 
 function command(executable, args, options = {}) {
 	const result = spawnSync(executable, args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, ...options })
@@ -14,11 +13,26 @@ function command(executable, args, options = {}) {
 	return result.stdout.trim()
 }
 
-function appSeal(path) {
-	return createHash("sha256")
-		.update(readFileSync(join(path, "Contents/_CodeSignature/CodeResources")))
-		.update(readFileSync(join(path, "Contents/MacOS/Ellie Mail")))
-		.digest("hex")
+export function validatedAppSeal(directory, head, tag) {
+	const receipt = JSON.parse(readFileSync(join(directory, "validation.json"), "utf8"))
+	if (receipt.head !== head || !receipt.completed?.includes("tests"))
+		throw new Error("Cached release artifact is missing validation; validate the release before installation")
+	const isSeal = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)
+	if (isSeal(receipt.artifactSeal)) return receipt.artifactSeal
+
+	// Older releases recorded the seal only after installing the validated app.
+	// Use that receipt for the same release instead of trusting an unbound cache.
+	const installedPath = join(directory, "installed.json")
+	if (!Object.hasOwn(receipt, "artifactSeal") && existsSync(installedPath)) {
+		const installed = JSON.parse(readFileSync(installedPath, "utf8"))
+		if (installed.tag === tag && isSeal(installed.seal)) return installed.seal
+	}
+	throw new Error("Cached release artifact has no recorded seal; validate this release before installation")
+}
+
+function verifyApp(path, seal, run) {
+	run("codesign", ["--verify", "--deep", "--strict", path])
+	if (appSeal(path) !== seal) throw new Error(`App bundle does not match the validated seal: ${path}`)
 }
 
 // Create from the immutable tag and explicitly mark Latest. GitHub supplies the
@@ -34,7 +48,7 @@ export function publishRelease(tag, run = command) {
 }
 
 // Copy and verify before touching the installed app. Retain the previous app for rollback.
-export function installApp(source, tag, directory, run = command, applications = "/Applications") {
+export function installApp(source, tag, directory, seal, run = command, applications = "/Applications") {
 	const destination = join(applications, "Ellie Mail.app")
 	const staging = join(applications, ".Ellie Mail.update.app")
 	const previous = join(applications, ".Ellie Mail.previous.app")
@@ -42,8 +56,8 @@ export function installApp(source, tag, directory, run = command, applications =
 	try {
 		if (existsSync(receipt) && existsSync(destination)) {
 			const installed = JSON.parse(readFileSync(receipt, "utf8"))
-			if (installed.tag === tag && appSeal(source) === appSeal(destination)) {
-				run("codesign", ["--verify", "--deep", "--strict", destination])
+			if (installed.tag === tag && installed.seal === seal) {
+				verifyApp(destination, seal, run)
 				console.log(`Already installed: ${destination}`)
 				return
 			}
@@ -54,7 +68,7 @@ export function installApp(source, tag, directory, run = command, applications =
 
 	rmSync(staging, { recursive: true, force: true })
 	run("ditto", [source, staging])
-	run("codesign", ["--verify", "--deep", "--strict", staging])
+	verifyApp(staging, seal, run)
 	// Quit only this installed main process. Wait for its normal shutdown; never kill it mid-write.
 	const executable = join(destination, "Contents/MacOS/Ellie Mail")
 	const pids = run("ps", ["-axo", "pid=,comm="])
@@ -85,13 +99,13 @@ export function installApp(source, tag, directory, run = command, applications =
 	}
 	try {
 		renameSync(staging, destination)
-		run("codesign", ["--verify", "--deep", "--strict", destination])
+		verifyApp(destination, seal, run)
 	} catch (error) {
 		rmSync(destination, { recursive: true, force: true })
 		if (existsSync(previous)) renameSync(previous, destination)
 		throw error
 	}
-	writeFileSync(receipt, JSON.stringify({ tag, destination, seal: appSeal(destination) }) + "\n")
+	writeFileSync(receipt, JSON.stringify({ tag, destination, seal }) + "\n")
 	if (pids.length) run("open", [destination])
 	console.log(`Installed: ${destination}; rollback copy: ${previous}`)
 }
@@ -106,16 +120,23 @@ function main() {
 	const root = command("git", ["rev-parse", "--show-toplevel"])
 	const head = command("git", ["rev-parse", `${tag}^{commit}`])
 	command("git", ["merge-base", "--is-ancestor", head, "HEAD"])
-	command("git", ["diff", "--quiet", head, "HEAD", "--", ".", ":(exclude)fork-maintenance"])
+	command("git", [
+		"diff",
+		"--quiet",
+		head,
+		"HEAD",
+		"--",
+		".",
+		":(exclude)fork-maintenance",
+		":(exclude).agents/skills/elliemail-update",
+	])
 	const directory = resolve(root, command("git", ["rev-parse", "--git-path", "fork-maintenance"]))
 
 	const app = artifact(root)
-	command("codesign", ["--verify", "--deep", "--strict", app])
-	const receipt = JSON.parse(readFileSync(join(directory, "validation.json"), "utf8"))
-	if (receipt.head !== head || !receipt.completed.includes("tests"))
-		throw new Error("Cached release artifact is missing validation; validate the release before installation")
+	const seal = validatedAppSeal(directory, head, tag)
+	verifyApp(app, seal, command)
 	publishRelease(tag)
-	installApp(app, tag, directory)
+	installApp(app, tag, directory, seal)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

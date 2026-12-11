@@ -4,6 +4,10 @@ For an agent-assisted update, read this file and run the helper. No manual smoke
 required. The complete operation validates, publishes a source/tag GitHub Release explicitly marked **Latest**, and
 installs the locally signed build into `/Applications/Ellie Mail.app`.
 
+In a Codex session for this repository, enter `$elliemail-update` to run the complete update, or
+`$elliemail-update check only` to look for a new upstream release. The [project skill](../.agents/skills/elliemail-update/SKILL.md)
+uses the same helper as the terminal commands below.
+
 ```sh
 # Cheap discovery only (no build).
 ./fork-maintenance/update-from-upstream-release.sh --check
@@ -39,7 +43,8 @@ location. Installation currently supports macOS; the helper fails early on other
 ## Validation and recovery
 
 Validation runs environment/preflight checks, submodule sync/update, locked dependency installation, maintenance tests,
-an unpacked custom desktop build, artifact branding/signature verification, mail type checking, and the full test suite.
+an unpacked custom desktop build, artifact branding/signature verification, checks of the packaged renderer and worker
+bootstraps against the production API, mail type checking, and the full test suite.
 There is no authenticated mailbox smoke-test gate. Automated checks do not establish live send/receive behavior.
 
 ```sh
@@ -54,9 +59,11 @@ There is no authenticated mailbox smoke-test gate. Automated checks do not estab
 ```
 
 Already-published releases verify the cached signed artifact, GitHub release and installed copy directly, without
-reinstalling dependencies or rebuilding. Maintenance-only commits under `fork-maintenance/` can reuse the same application
-release; any application/build change requires a new validated release. The cached artifact must come from the validated
-release commit and retain a valid signature. This avoids rebuilds caused by irrelevant environment changes on subsequent invocations.
+reinstalling dependencies or rebuilding. Changes confined to `fork-maintenance/` or `.agents/skills/elliemail-update/`
+can reuse the same application release. Application and build changes require a new validated release.
+Validation records a hash of the macOS signature's resource manifest and signed executable. Publication and installation
+require the matching hash and a valid signature. Releases installed before this check use the hash in their installation
+receipt when the tag matches.
 
 Matching validation checkpoints are reused by default (`--resume` remains an accepted explicit alias). They match the
 commit, tools, environment, and metadata of sources, dependencies, submodules and generated outputs. Git internals and
