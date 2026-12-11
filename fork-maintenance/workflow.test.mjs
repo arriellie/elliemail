@@ -104,6 +104,8 @@ test("validation-only rebases, preserves a backup and lease, and can publish on 
 		assert.match(f.run([]).stdout, /Already published/)
 		assert.equal(readFileSync(join(f.root, ".git/validation-runs"), "utf8"), runs)
 		writeFileSync(join(f.root, "fork-maintenance/notes"), "maintenance documentation")
+		mkdirSync(join(f.root, ".agents/skills/elliemail-update"), { recursive: true })
+		writeFileSync(join(f.root, ".agents/skills/elliemail-update/SKILL.md"), "maintenance skill")
 		f.git("add", ".")
 		f.git("commit", "-m", "maintenance only")
 		f.git("push", "origin", "master")

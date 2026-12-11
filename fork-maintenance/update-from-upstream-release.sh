@@ -229,7 +229,7 @@ if git merge-base --is-ancestor "$release_commit" HEAD; then
 	# Maintenance-only commits do not change the application and can share that build.
 	ellie_tag=$(git tag --merged HEAD --list "ellie-release-${release#tutanota-desktop-release-}-r*" --sort=-version:refname | sed -n '1p')
 	if [ -n "$ellie_tag" ] && "$resume" && ! "$validate_only" &&
-		git diff --quiet "$ellie_tag" HEAD -- . ':(exclude)fork-maintenance'; then
+		git diff --quiet "$ellie_tag" HEAD -- . ':(exclude)fork-maintenance' ':(exclude).agents/skills/elliemail-update'; then
 		printf 'Already published at the latest upstream release; verifying release and installation.\n'
 		finalize_release "$ellie_tag"
 		rm -f "$lease_file" "$state_dir/pending-publication"
