@@ -14,6 +14,7 @@ await program
 	.addArgument(new Argument("host").argOptional())
 	.addOption(new Option("-a, --app <type>", "app to build").choices(["mail", "calendar", "drive"]).default("mail"))
 	.option("-d, --start-desktop", "Assemble & start desktop client")
+	.option("--desktop-build-only", "Assemble desktop client without starting")
 	.option("-c, --clean", "Clean build directory")
 	.option("-v, --verbose", "activate verbose logging in desktop client")
 	.option("-s, --serve", "Start a local server to serve the website")
@@ -34,8 +35,8 @@ await program
 			host = "https://app.local.tuta.com:9000"
 		}
 
-		const { clean, watch, serve, app, networkDebugging, devTools, debuggable, startDesktop } = options
-		const mode = startDesktop ? getCanonicalPlatformName(process.platform) : "Browser"
+		const { clean, watch, serve, app, networkDebugging, devTools, debuggable, startDesktop, desktopBuildOnly } = options
+		const mode = startDesktop || desktopBuildOnly ? getCanonicalPlatformName(process.platform) : "Browser"
 
 		if (serve) {
 			console.error("--serve is currently disabled, point any server to ./build directory instead or build desktop")

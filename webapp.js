@@ -24,9 +24,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 // which looks like a problem e.g. for accessing fields.
 
 await program
-	.usage('[options] [test|prod|local|release|host <url>], "release" is default')
+	.usage('[options] [test|prod|local|release|host <url>], "prod" is default')
 	.description("Utility to build the web part of tuta")
-	.addArgument(new Argument("stage").choices(["test", "prod", "local", "host", "release"]))
+	.addArgument(new Argument("stage").choices(["test", "prod", "local", "host", "release"]).default("prod").argOptional())
 	.addArgument(new Argument("host").argOptional())
 	.addOption(new Option("--app <app>", "app to build").choices(["mail", "calendar", "drive"]).default("mail"))
 	.option("--disable-minify", "disable minification")
@@ -63,10 +63,10 @@ await program
 			})
 
 			if (stage === "release") {
-				await createEnvAndBootstrap(null, "Browser", false, "mail")
+				await createEnvAndBootstrap(null, "Browser", false, options.app)
 			} else {
 				const { restUrl, networkDebugging } = getRestUrl(stage, host)
-				await createEnvAndBootstrap(restUrl, "Browser", networkDebugging, "mail")
+				await createEnvAndBootstrap(restUrl, "Browser", networkDebugging, options.app)
 			}
 
 			const now = new Date(Date.now()).toTimeString().substring(0, 5)
