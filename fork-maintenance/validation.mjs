@@ -221,7 +221,11 @@ async function main() {
 					"fork-maintenance/finalize-release.test.mjs",
 				],
 			],
-			["desktop-build", process.execPath, ["desktop", "release", "--custom-desktop-release", "--unpacked"]],
+			[
+				"desktop-build",
+				process.execPath,
+				["desktop", "release", "--custom-desktop-release", "--signed", "--unpacked"],
+			],
 			["mail-types", "npm", ["run", "mail:types"]],
 			["tests", "npm", ["test"]],
 		]

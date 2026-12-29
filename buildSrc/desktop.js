@@ -142,6 +142,8 @@ async function buildDesktopClient(
 ) {
 	const { buildDesktop } = await import("./DesktopBuilder.js")
 	const { createEnvAndBootstrap } = await import("./buildWebapp.js")
+	const custom = customDesktopRelease != null
+	const localhostUpdates = customDesktopRelease === "localhost"
 	const productionUpdates = new URL("/desktop", tutaAppUrl).toString()
 	const testUpdates = new URL("/desktop", tutaTestUrl).toString()
 
@@ -152,31 +154,37 @@ async function buildDesktopClient(
 		platform,
 		architecture,
 		app,
-		updateUrl: customDesktopRelease ? "" : productionUpdates,
-		enableUpstreamDesktopReleaseTracking: Boolean(customDesktopRelease),
+		updateUrl: custom ? "" : productionUpdates,
+		enableUpstreamDesktopReleaseTracking: custom,
 		nameSuffix: "",
 		notarize: false,
 		outDir,
 		unpacked,
 		disableMinify,
-		networkDebugging: false,
+		networkDebugging: localhostUpdates,
 		signed,
 	}
+	if (localhostUpdates) desktopBaseOpts.updateUrl = "http://localhost:9000/desktop"
 	const stockAppVariant = getStockAppVariantFromStage(stage)
 
 	if (stage === "release") {
 		await createEnvAndBootstrap(tutaAppUrl.origin, platform, false, app, stockAppVariant)
-		await buildDesktop({ ...desktopBaseOpts, notarize: !customDesktopRelease })
-		if (!customDesktopRelease) {
+		await buildDesktop({ ...desktopBaseOpts, notarize: !custom })
+		if (!custom) {
 			await createEnvAndBootstrap(tutaTestUrl.origin, platform, false, app, "test")
 			await buildDesktop({ ...desktopBaseOpts, nameSuffix: "-test", updateUrl: testUpdates })
 		}
 	} else if (stage === "prod") {
 		await createEnvAndBootstrap(tutaAppUrl.origin, platform, false, app, stockAppVariant)
-		await buildDesktop({ ...desktopBaseOpts, updateUrl: "http://localhost:9000/desktop" })
+		await buildDesktop({ ...desktopBaseOpts, updateUrl: custom ? desktopBaseOpts.updateUrl : "http://localhost:9000/desktop" })
 	} else if (stage === "test") {
 		await createEnvAndBootstrap(productionApis ? tutaAppUrl.origin : tutaTestUrl.origin, platform, true, app, stockAppVariant)
-		await buildDesktop({ ...desktopBaseOpts, nameSuffix: "-test", updateUrl: productionApis ? "" : testUpdates, networkDebugging: true })
+		await buildDesktop({
+			...desktopBaseOpts,
+			nameSuffix: "-test",
+			updateUrl: custom ? desktopBaseOpts.updateUrl : productionApis ? "" : testUpdates,
+			networkDebugging: true,
+		})
 	} else {
 		if (stage === "local") {
 			// The same address must work on the host, VMs, and other machines on the LAN.
@@ -187,7 +195,12 @@ async function buildDesktopClient(
 			host = `http://${addr}:9000`
 		}
 		await createEnvAndBootstrap(host, platform, true, app, stockAppVariant)
-		await buildDesktop({ ...desktopBaseOpts, nameSuffix: "-snapshot", updateUrl: `${host}/desktop/desktop-snapshot`, networkDebugging: true })
+		await buildDesktop({
+			...desktopBaseOpts,
+			nameSuffix: "-snapshot",
+			updateUrl: custom ? desktopBaseOpts.updateUrl : `${host}/desktop/desktop-snapshot`,
+			networkDebugging: true,
+		})
 	}
 }
 
